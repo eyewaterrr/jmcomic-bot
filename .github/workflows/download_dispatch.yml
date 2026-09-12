@@ -152,6 +152,23 @@ jobs:
           name: ${{ env.UPLOAD_NAME }}
           path: ${{ env.JM_DOWNLOAD_DIR }}/pdf/*.pdf
           if-no-files-found: error
+          
+      - name: 发送PDF到Telegram
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          set -e
+
+          for pdf in "$JM_DOWNLOAD_DIR"/pdf/*.pdf; do
+            echo "正在发送: $(basename "$pdf")"
+
+            curl --fail --show-error --silent \
+              -X POST \
+              "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument" \
+              -F "chat_id=${TELEGRAM_CHAT_ID}" \
+              -F "document=@${pdf}"
+          done
           retention-days: 1
 
 # Register workflow in jmcomic-bot
