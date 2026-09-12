@@ -152,7 +152,8 @@ jobs:
           name: ${{ env.UPLOAD_NAME }}
           path: ${{ env.JM_DOWNLOAD_DIR }}/pdf/*.pdf
           if-no-files-found: error
-          
+          retention-days: 1
+
       - name: 发送PDF到Telegram
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -169,6 +170,3 @@ jobs:
               -F "chat_id=${TELEGRAM_CHAT_ID}" \
               -F "document=@${pdf}"
           done
-      retention-days: 1
-
-# Register workflow in jmcomic-bot
