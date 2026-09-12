@@ -49,7 +49,6 @@ def find_chunk_end(
 
     while low <= high:
         middle = (low + high) // 2
-
         size = measure_pages(reader, start, middle)
 
         if size <= limit_bytes:
@@ -72,7 +71,6 @@ def split_pdf(
     limit_bytes: int,
 ) -> list[Path]:
     reader = PdfReader(str(pdf_path))
-
     total_pages = len(reader.pages)
 
     ranges = []
@@ -126,7 +124,8 @@ def send_document(
 
     print(
         f"Uploading {pdf_path.name} "
-        f"({pdf_size_mib(pdf_path):.2f} MiB)"
+        f"({pdf_size_mib(pdf_path):.2f} MiB) "
+        f"to chat {chat_id}"
     )
 
     result = subprocess.run(
@@ -149,7 +148,6 @@ def send_document(
 
     if result.returncode != 0:
         error = result.stderr.strip() or result.stdout.strip()
-
         raise RuntimeError(
             f"Telegram upload failed for {pdf_path.name}: {error}"
         )
@@ -159,15 +157,21 @@ def send_document(
 
 def main():
     token = env_required("TELEGRAM_BOT_TOKEN")
-    chat_id = env_required("TELEGRAM_CHAT_ID")
-    download_dir = Path(env_required("JM_DOWNLOAD_DIR"))
 
+    # Bot/Worker 触发时，优先把文件发回触发任务的 chat。
+    # 手动运行 workflow 时没有 TELEGRAM_REPLY_CHAT_ID，
+    # 则继续回退到仓库 Secret TELEGRAM_CHAT_ID。
+    chat_id = (
+        os.getenv("TELEGRAM_REPLY_CHAT_ID", "").strip()
+        or env_required("TELEGRAM_CHAT_ID")
+    )
+
+    download_dir = Path(env_required("JM_DOWNLOAD_DIR"))
     mode = os.getenv("TELEGRAM_UPLOAD_MODE", "cloud").lower()
 
     cloud_limit_mib = int(
         os.getenv("TELEGRAM_CLOUD_LIMIT_MB", "45")
     )
-
     cloud_limit_bytes = cloud_limit_mib * 1024 * 1024
 
     pdf_dir = download_dir / "pdf"
@@ -178,37 +182,25 @@ def main():
 
     if mode == "cloud":
         api_base = "https://api.telegram.org"
-
     elif mode == "local":
         api_base = env_required("TELEGRAM_LOCAL_API_BASE")
-
     else:
         raise RuntimeError(
             f"Unknown TELEGRAM_UPLOAD_MODE: {mode}"
         )
 
     print(f"Telegram upload mode: {mode}")
+    print(f"Telegram delivery chat: {chat_id}")
 
     for pdf_path in pdf_files:
-
         size = pdf_path.stat().st_size
 
         if mode == "local":
-            send_document(
-                api_base,
-                token,
-                chat_id,
-                pdf_path,
-            )
+            send_document(api_base, token, chat_id, pdf_path)
             continue
 
         if size <= cloud_limit_bytes:
-            send_document(
-                api_base,
-                token,
-                chat_id,
-                pdf_path,
-            )
+            send_document(api_base, token, chat_id, pdf_path)
             continue
 
         print(
@@ -217,13 +209,11 @@ def main():
             f"exceeding cloud threshold "
             f"{cloud_limit_mib} MiB."
         )
-
         print("Splitting PDF without image recompression...")
 
         with tempfile.TemporaryDirectory(
             prefix="jmcomic_telegram_"
         ) as temp_dir:
-
             parts = split_pdf(
                 pdf_path,
                 Path(temp_dir),
@@ -231,12 +221,7 @@ def main():
             )
 
             for part in parts:
-                send_document(
-                    api_base,
-                    token,
-                    chat_id,
-                    part,
-                )
+                send_document(api_base, token, chat_id, part)
 
     print("All Telegram uploads completed.")
 
