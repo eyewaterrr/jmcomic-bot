@@ -107,6 +107,10 @@ jobs:
       # 固定值
       JM_DOWNLOAD_DIR: /home/runner/work/jmcomic/download/
 
+      # Telegram 上传模式
+      TELEGRAM_UPLOAD_MODE: cloud
+      TELEGRAM_CLOUD_LIMIT_MB: 45
+
     steps:
       - uses: actions/checkout@v4
       - name: Set up Python 3.11
@@ -119,10 +123,10 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r .github/requirements-dev.txt
 
-      - name: Install img2pdf
+      - name: Install PDF dependencies
         if: inputs.PDF_OPTION != '否'
         run: |
-          pip install img2pdf
+          pip install img2pdf pypdf
 
       - name: 安装jmcomic（pip）
         if: ${{ github.ref != 'refs/heads/dev' }}
@@ -147,6 +151,7 @@ jobs:
           python workflow_download.py
 
       - name: 上传PDF结果
+        if: inputs.PDF_OPTION != '否'
         uses: actions/upload-artifact@v4
         with:
           name: ${{ env.UPLOAD_NAME }}
@@ -155,18 +160,9 @@ jobs:
           retention-days: 1
 
       - name: 发送PDF到Telegram
+        if: inputs.PDF_OPTION != '否'
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
-          set -e
-
-          for pdf in "$JM_DOWNLOAD_DIR"/pdf/*.pdf; do
-            echo "正在发送: $(basename "$pdf")"
-
-            curl --fail --show-error --silent \
-              -X POST \
-              "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument" \
-              -F "chat_id=${TELEGRAM_CHAT_ID}" \
-              -F "document=@${pdf}"
-          done
+          python scripts/telegram_upload.py
