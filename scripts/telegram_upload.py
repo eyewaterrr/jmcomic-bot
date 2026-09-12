@@ -1,9 +1,9 @@
 import io
 import os
-import subprocess
 import tempfile
 from pathlib import Path
 
+import requests
 from pypdf import PdfReader, PdfWriter
 
 
@@ -128,28 +128,34 @@ def send_document(
         f"to chat {chat_id}"
     )
 
-    result = subprocess.run(
-        [
-            "curl",
-            "--fail-with-body",
-            "--silent",
-            "--show-error",
-            "-X",
-            "POST",
-            url,
-            "-F",
-            f"chat_id={chat_id}",
-            "-F",
-            f"document=@{pdf_path}",
-        ],
-        capture_output=True,
-        text=True,
-    )
-
-    if result.returncode != 0:
-        error = result.stderr.strip() or result.stdout.strip()
+    # Do not use curl -F with an unescaped local filename here.
+    # curl's form parser treats commas in @filename as separators for
+    # multiple local files, while JM titles commonly contain commas.
+    # requests builds the multipart body directly and handles such names.
+    try:
+        with pdf_path.open("rb") as file_obj:
+            response = requests.post(
+                url,
+                data={"chat_id": chat_id},
+                files={
+                    "document": (
+                        pdf_path.name,
+                        file_obj,
+                        "application/pdf",
+                    )
+                },
+                timeout=(30, 600),
+            )
+    except requests.RequestException as exc:
         raise RuntimeError(
-            f"Telegram upload failed for {pdf_path.name}: {error}"
+            f"Telegram upload request failed for {pdf_path.name}: {exc}"
+        ) from exc
+
+    if not response.ok:
+        body = response.text.strip()
+        raise RuntimeError(
+            f"Telegram upload failed for {pdf_path.name}: "
+            f"HTTP {response.status_code}: {body[:1000]}"
         )
 
     print(f"Uploaded successfully: {pdf_path.name}")
