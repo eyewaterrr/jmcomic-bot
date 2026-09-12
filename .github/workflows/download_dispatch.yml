@@ -52,30 +52,17 @@ on:
         default: ''
         required: false
 
-      ZIP_NAME:
+      TELEGRAM_REPLY_CHAT_ID:
         type: string
-        default: 本子.tar.gz
-        description: 压缩文件名称
+        description: Telegram状态消息chat_id（由Bot自动填写；手动运行可留空）
+        default: ''
         required: false
 
-      UPLOAD_NAME:
+      TELEGRAM_STATUS_MESSAGE_ID:
         type: string
-        default: Click me to download
-        description: 上传文件名称
+        description: Telegram状态消息message_id（由Bot自动填写；手动运行可留空）
+        default: ''
         required: false
-
-#      JM_USERNAME:
-#        type: string
-#        default: ''
-#        description: '禁漫帐号（不建议使用，用户名和密码会泄露在日志中。最好用secrets）'
-#        required: false
-#
-#      JM_PASSWORD:
-#        type: string
-#        default: ''
-#        description: '禁漫密码（不建议使用，用户名和密码会泄露在日志中。最好用secrets）'
-#        required: false
-
 
 jobs:
   crawler:
@@ -86,12 +73,12 @@ jobs:
       JM_PHOTO_IDS: ${{ github.event.inputs.JM_PHOTO_IDS }}
       DIR_RULE: ${{ github.event.inputs.DIR_RULE }}
       CLIENT_IMPL: ${{ github.event.inputs.CLIENT_IMPL }}
-      ZIP_NAME: ${{ github.event.inputs.ZIP_NAME }}
-      UPLOAD_NAME: ${{ github.event.inputs.UPLOAD_NAME }}
       IMAGE_SUFFIX: ${{ github.event.inputs.IMAGE_SUFFIX }}
       IMAGE_QUALITY: ${{ github.event.inputs.IMAGE_QUALITY }}
       PDF_OPTION: ${{ github.event.inputs.PDF_OPTION }}
       PDF_NAME_RULE: ${{ github.event.inputs.PDF_NAME_RULE }}
+      TELEGRAM_REPLY_CHAT_ID: ${{ github.event.inputs.TELEGRAM_REPLY_CHAT_ID }}
+      TELEGRAM_STATUS_MESSAGE_ID: ${{ github.event.inputs.TELEGRAM_STATUS_MESSAGE_ID }}
 
       # 登录相关secrets
       JM_USERNAME: ${{ secrets.JM_USERNAME }}
@@ -106,6 +93,7 @@ jobs:
 
       # 固定值
       JM_DOWNLOAD_DIR: /home/runner/work/jmcomic/download/
+      UPLOAD_NAME: JM${{ github.event.inputs.JM_ALBUM_IDS }}
 
       # Telegram 上传模式
       TELEGRAM_UPLOAD_MODE: cloud
@@ -113,6 +101,13 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+
+      - name: 更新Telegram状态 - 已启动
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        run: |
+          python scripts/telegram_status.py "GitHub Actions 已启动，正在准备环境"
+
       - name: Set up Python 3.11
         uses: actions/setup-python@v5
         with:
@@ -145,10 +140,23 @@ jobs:
             https://raw.githubusercontent.com/hect0x7/JMComic-Crawler-Python/master/usage/workflow_download.py \
             --output usage/workflow_download.py
 
+      - name: 更新Telegram状态 - 下载中
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        run: |
+          python scripts/telegram_status.py "正在下载并生成 PDF"
+
       - name: 运行下载脚本
         run: |
           cd ./usage/
           python workflow_download.py
+
+      - name: 更新Telegram状态 - PDF已生成
+        if: success() && inputs.PDF_OPTION != '否'
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        run: |
+          python scripts/telegram_status.py "PDF 已生成，正在保存完整文件"
 
       - name: 上传PDF结果
         if: inputs.PDF_OPTION != '否'
@@ -159,6 +167,13 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+      - name: 更新Telegram状态 - 上传中
+        if: success() && inputs.PDF_OPTION != '否'
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        run: |
+          python scripts/telegram_status.py "PDF 已生成，正在上传 Telegram"
+
       - name: 发送PDF到Telegram
         if: inputs.PDF_OPTION != '否'
         env:
@@ -166,3 +181,17 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
           python scripts/telegram_upload.py
+
+      - name: 更新Telegram状态 - 完成
+        if: success() && inputs.PDF_OPTION != '否'
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        run: |
+          python scripts/telegram_status.py "完成，文件已发送到 JMComic Storage"
+
+      - name: 更新Telegram状态 - 失败
+        if: failure()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        run: |
+          python scripts/telegram_status.py "失败，请检查 GitHub Actions：${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
